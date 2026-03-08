@@ -1,0 +1,1657 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>VENN</title>
+<style>
+/* ═══════════════════════════════════════════
+   CSS — UI Layer over WebGL canvas
+   ═══════════════════════════════════════════ */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #F5F5F0; font-family: system-ui, -apple-system, sans-serif; }
+canvas { display: block; position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 0; }
+
+/* Top bar */
+#top-bar {
+  position: fixed; top: 0; left: 0; right: 0; height: 60px; z-index: 10;
+  display: flex; align-items: center; justify-content: space-between; padding: 0 20px;
+  pointer-events: none;
+}
+#top-bar > * { pointer-events: auto; }
+#wordmark { font-size: 20px; color: #333; letter-spacing: 0.3em; font-weight: 300; }
+#level-indicator { font-size: 14px; color: #999; }
+#move-counter { font-size: 14px; color: #999; }
+#mute-btn {
+  background: none; border: none; font-size: 20px; cursor: pointer; color: #999;
+  margin-left: 12px; padding: 4px;
+}
+
+/* Bottom bar */
+#bottom-bar {
+  position: fixed; bottom: 0; left: 0; right: 0; height: 60px; z-index: 10;
+  display: flex; align-items: center; justify-content: space-between; padding: 0 20px;
+  pointer-events: none;
+}
+#bottom-bar > * { pointer-events: auto; }
+.icon-btn {
+  background: none; border: 1px solid #ccc; border-radius: 50%; width: 40px; height: 40px;
+  font-size: 18px; cursor: pointer; color: #888; display: flex; align-items: center;
+  justify-content: center; transition: background 0.2s, color 0.2s;
+}
+.icon-btn:hover { background: #eee; color: #555; }
+
+/* Level select dots */
+#level-dots {
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center;
+}
+#level-dots .dot {
+  width: 10px; height: 10px; border-radius: 50%; background: #ddd; cursor: pointer;
+  transition: transform 0.2s, background 0.2s; border: none;
+}
+#level-dots .dot.completed { background: #4ECDC4; }
+#level-dots .dot.current { background: #FF6B6B; transform: scale(1.4); }
+#daily-btn {
+  font-size: 11px; color: #fff; background: #FF6B6B; border: none; border-radius: 12px;
+  padding: 4px 12px; cursor: pointer; margin-bottom: 4px; font-weight: 600;
+  letter-spacing: 0.05em;
+}
+
+/* Level complete overlay */
+#complete-overlay {
+  position: fixed; inset: 0; z-index: 100; display: none; align-items: center; justify-content: center;
+  backdrop-filter: blur(8px); background: rgba(245,245,240,0.7);
+  opacity: 0; transition: opacity 0.4s;
+}
+#complete-overlay.show { display: flex; opacity: 1; }
+#complete-card {
+  text-align: center; transform: scale(0.9); transition: transform 0.4s;
+}
+#complete-overlay.show #complete-card { transform: scale(1); }
+#complete-check { font-size: 64px; color: #4ECDC4; }
+#complete-level { font-size: 18px; color: #888; margin: 12px 0; }
+#complete-stars { font-size: 32px; margin: 8px 0 20px; }
+.complete-btn {
+  display: inline-block; padding: 12px 28px; margin: 0 8px; border-radius: 8px;
+  font-size: 14px; cursor: pointer; border: none; transition: background 0.2s;
+}
+#next-btn { background: #4ECDC4; color: #fff; }
+#next-btn:hover { background: #3dbdb5; }
+#replay-btn { background: #eee; color: #888; }
+#replay-btn:hover { background: #ddd; }
+
+/* Share card for daily */
+#share-card { margin-top: 16px; font-size: 13px; color: #999; }
+#share-text { font-family: monospace; font-size: 14px; margin: 8px 0; color: #333; }
+#copy-btn {
+  background: #eee; border: none; padding: 6px 16px; border-radius: 6px; cursor: pointer;
+  font-size: 12px; color: #666;
+}
+
+/* WebGL fallback */
+#webgl-fallback {
+  display: none; position: fixed; inset: 0; z-index: 999; background: #F5F5F0;
+  align-items: center; justify-content: center; text-align: center; padding: 40px;
+}
+#webgl-fallback h1 { color: #333; font-weight: 300; margin-bottom: 12px; }
+#webgl-fallback p { color: #888; font-size: 14px; }
+</style>
+</head>
+<body>
+
+<!-- WebGL Fallback -->
+<div id="webgl-fallback">
+  <div>
+    <h1>WebGL2 Required</h1>
+    <p>VENN requires WebGL2 to render its graphics.<br>Please use a modern browser like Chrome, Firefox, or Safari.</p>
+  </div>
+</div>
+
+<!-- HUD -->
+<div id="top-bar">
+  <span id="wordmark">VENN</span>
+  <span id="level-indicator">LEVEL 01</span>
+  <div style="display:flex;align-items:center;">
+    <span id="move-counter">MOVES: 0</span>
+    <button id="mute-btn" title="Toggle sound">🔊</button>
+  </div>
+</div>
+
+<div id="bottom-bar">
+  <button class="icon-btn" id="restart-btn" title="Restart level">↺</button>
+  <div style="text-align:center;">
+    <button id="daily-btn">DAILY</button>
+    <div id="level-dots"></div>
+  </div>
+  <button class="icon-btn" id="hint-btn" title="Hint">?</button>
+</div>
+
+<!-- Level Complete Overlay -->
+<div id="complete-overlay">
+  <div id="complete-card">
+    <div id="complete-check">✓</div>
+    <div id="complete-level">LEVEL 01</div>
+    <div id="complete-stars"></div>
+    <div>
+      <button class="complete-btn" id="replay-btn">REPLAY</button>
+      <button class="complete-btn" id="next-btn">NEXT LEVEL →</button>
+    </div>
+    <div id="share-card" style="display:none;">
+      <div id="share-text"></div>
+      <button id="copy-btn">COPY TO CLIPBOARD</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+'use strict';
+
+/* ═══════════════════════════════════════════
+   CONSTANTS
+   ═══════════════════════════════════════════ */
+const DEBUG = false;
+const BG_COLOR = 0xF5F5F0;
+const GRID_DOT_COLOR = '#E8E8E4';
+const GRID_SPACING = 40;
+const SNAP_GRID = 60;
+const DRAG_THRESHOLD = 5;
+const DRAG_LERP = 0.25;
+const DRAG_HIT_RATIO = 0.30;
+const BOUNCE_DURATION = 200;
+const BOUNCE_SCALE = 1.06;
+const RESOLVE_ANIM_DURATION = 350;
+const CASCADE_DELAY = 400;
+const PARTICLE_COUNT = 8;
+const PARTICLE_SPEED = 120;
+const PARTICLE_LIFETIME = 600;
+const PARTICLE_GRAVITY = -30;
+const HINT_INACTIVITY_MS = 45000;
+const BREATHING_PERIOD = 3.0;
+const BREATHING_AMPLITUDE = 0.04;
+const BREATHING_OFFSET = 0.4;
+const MIN_MOBILE_RADIUS = 80;
+const LEVEL_COUNT = 15;
+const DAILY_LAUNCH_DATE = '2025-01-01';
+
+const COLORS = {
+  coral:    { hex: '#FF6B6B', rgb: [1.0, 0.42, 0.42], note: 261.63 },
+  sky:      { hex: '#4ECDC4', rgb: [0.306, 0.804, 0.769], note: 329.63 },
+  lavender: { hex: '#A8A4CE', rgb: [0.659, 0.643, 0.808], note: 392.00 },
+  amber:    { hex: '#FFD166', rgb: [1.0, 0.82, 0.4], note: 440.00 },
+  sage:     { hex: '#06D6A0', rgb: [0.024, 0.839, 0.627], note: 523.25 }
+};
+
+const COMPLEMENT_PAIRS = [['coral', 'sky'], ['lavender', 'amber']];
+
+/* ═══════════════════════════════════════════
+   WEBGL CHECK
+   ═══════════════════════════════════════════ */
+const testCanvas = document.createElement('canvas');
+const gl2 = testCanvas.getContext('webgl2');
+if (!gl2) {
+  document.getElementById('webgl-fallback').style.display = 'flex';
+  throw new Error('WebGL2 not available');
+}
+
+/* ═══════════════════════════════════════════
+   LEVEL DATA — 15 hand-crafted levels
+   ═══════════════════════════════════════════ */
+const LEVELS = [
+  // Level 1: Tutorial — two circles, one match needed
+  {
+    id: 1,
+    circles: [
+      { id: 'A', color: 'coral', startPos: { x: -100, y: 0 }, radius: 120 },
+      { id: 'B', color: 'sky', startPos: { x: 100, y: 0 }, radius: 120 }
+    ],
+    symbols: [
+      { shape: 'triangle', color: 'coral', circleId: 'A' },
+      { shape: 'triangle', color: 'sky', circleId: 'B' }
+    ],
+    rules: ['match'],
+    par: 1
+  },
+  // Level 2: Two matches
+  {
+    id: 2,
+    circles: [
+      { id: 'A', color: 'coral', startPos: { x: -120, y: 0 }, radius: 120 },
+      { id: 'B', color: 'sky', startPos: { x: 120, y: 0 }, radius: 120 }
+    ],
+    symbols: [
+      { shape: 'circle', color: 'coral', circleId: 'A' },
+      { shape: 'circle', color: 'sky', circleId: 'B' },
+      { shape: 'square', color: 'coral', circleId: 'A' },
+      { shape: 'square', color: 'sky', circleId: 'B' }
+    ],
+    rules: ['match'],
+    par: 1
+  },
+  // Level 3: Requires two moves for match
+  {
+    id: 3,
+    circles: [
+      { id: 'A', color: 'coral', startPos: { x: -160, y: 0 }, radius: 120 },
+      { id: 'B', color: 'sky', startPos: { x: 160, y: 0 }, radius: 120 }
+    ],
+    symbols: [
+      { shape: 'triangle', color: 'coral', circleId: 'A' },
+      { shape: 'triangle', color: 'sky', circleId: 'B' },
+      { shape: 'diamond', color: 'coral', circleId: 'A' },
+      { shape: 'diamond', color: 'sky', circleId: 'B' }
+    ],
+    rules: ['match'],
+    par: 2
+  },
+  // Level 4: Complement rule introduced
+  {
+    id: 4,
+    circles: [
+      { id: 'A', color: 'coral', startPos: { x: -120, y: 0 }, radius: 120 },
+      { id: 'B', color: 'sky', startPos: { x: 120, y: 0 }, radius: 120 }
+    ],
+    symbols: [
+      { shape: 'triangle', color: 'coral', circleId: 'A' },
+      { shape: 'square', color: 'sky', circleId: 'B' },
+      { shape: 'circle', color: 'coral', circleId: 'A' },
+      { shape: 'diamond', color: 'sky', circleId: 'B' }
+    ],
+    rules: ['match', 'complement'],
+    par: 2
+  },
+  // Level 5: Complement with more symbols
+  {
+    id: 5,
+    circles: [
+      { id: 'A', color: 'coral', startPos: { x: -140, y: 0 }, radius: 130 },
+      { id: 'B', color: 'sky', startPos: { x: 140, y: 0 }, radius: 130 }
+    ],
+    symbols: [
+      { shape: 'triangle', color: 'coral', circleId: 'A' },
+      { shape: 'square', color: 'sky', circleId: 'B' },
+      { shape: 'diamond', color: 'coral', circleId: 'A' },
+      { shape: 'diamond', color: 'sky', circleId: 'B' },
+      { shape: 'plus', color: 'coral', circleId: 'A' },
+      { shape: 'plus', color: 'sky', circleId: 'B' }
+    ],
+    rules: ['match', 'complement'],
+    par: 2
+  },
+  // Level 6: Complement pairs with sage
+  {
+    id: 6,
+    circles: [
+      { id: 'A', color: 'lavender', startPos: { x: -130, y: 0 }, radius: 120 },
+      { id: 'B', color: 'amber', startPos: { x: 130, y: 0 }, radius: 120 }
+    ],
+    symbols: [
+      { shape: 'triangle', color: 'lavender', circleId: 'A' },
+      { shape: 'square', color: 'amber', circleId: 'B' },
+      { shape: 'circle', color: 'lavender', circleId: 'A' },
+      { shape: 'circle', color: 'amber', circleId: 'B' },
+      { shape: 'diamond', color: 'lavender', circleId: 'A' },
+      { shape: 'diamond', color: 'amber', circleId: 'B' }
+    ],
+    rules: ['match', 'complement'],
+    par: 3
+  },
+  // Level 7: Three circles, match + complement
+  {
+    id: 7,
+    circles: [
+      { id: 'A', color: 'coral', startPos: { x: -120, y: 70 }, radius: 110 },
+      { id: 'B', color: 'sky', startPos: { x: 120, y: 70 }, radius: 110 },
+      { id: 'C', color: 'lavender', startPos: { x: 0, y: -80 }, radius: 110 }
+    ],
+    symbols: [
+      { shape: 'triangle', color: 'coral', circleId: 'A' },
+      { shape: 'triangle', color: 'sky', circleId: 'B' },
+      { shape: 'square', color: 'lavender', circleId: 'C' },
+      { shape: 'square', color: 'coral', circleId: 'A' },
+      { shape: 'circle', color: 'sky', circleId: 'B' },
+      { shape: 'circle', color: 'lavender', circleId: 'C' }
+    ],
+    rules: ['match', 'complement'],
+    par: 3
+  },
+  // Level 8: Triple overlap introduced
+  {
+    id: 8,
+    circles: [
+      { id: 'A', color: 'coral', startPos: { x: -100, y: 70 }, radius: 110 },
+      { id: 'B', color: 'sky', startPos: { x: 100, y: 70 }, radius: 110 },
+      { id: 'C', color: 'sage', startPos: { x: 0, y: -70 }, radius: 110 }
+    ],
+    symbols: [
+      { shape: 'triangle', color: 'coral', circleId: 'A' },
+      { shape: 'square', color: 'sky', circleId: 'B' },
+      { shape: 'diamond', color: 'sage', circleId: 'C' },
+      { shape: 'circle', color: 'coral', circleId: 'A' },
+      { shape: 'circle', color: 'sky', circleId: 'B' }
+    ],
+    rules: ['match', 'complement', 'triple'],
+    par: 3
+  },
+  // Level 9: More complex three-circle
+  {
+    id: 9,
+    circles: [
+      { id: 'A', color: 'coral', startPos: { x: -120, y: 80 }, radius: 115 },
+      { id: 'B', color: 'sky', startPos: { x: 120, y: 80 }, radius: 115 },
+      { id: 'C', color: 'lavender', startPos: { x: 0, y: -90 }, radius: 115 }
+    ],
+    symbols: [
+      { shape: 'triangle', color: 'coral', circleId: 'A' },
+      { shape: 'square', color: 'sky', circleId: 'B' },
+      { shape: 'diamond', color: 'lavender', circleId: 'C' },
+      { shape: 'plus', color: 'coral', circleId: 'A' },
+      { shape: 'plus', color: 'sky', circleId: 'B' },
+      { shape: 'circle', color: 'lavender', circleId: 'C' },
+      { shape: 'circle', color: 'coral', circleId: 'A' },
+      { shape: 'triangle', color: 'sky', circleId: 'B' }
+    ],
+    rules: ['match', 'complement', 'triple'],
+    par: 4
+  },
+  // Level 10: Triple required to solve
+  {
+    id: 10,
+    circles: [
+      { id: 'A', color: 'coral', startPos: { x: -100, y: 70 }, radius: 110 },
+      { id: 'B', color: 'sky', startPos: { x: 100, y: 70 }, radius: 110 },
+      { id: 'C', color: 'amber', startPos: { x: 0, y: -80 }, radius: 110 }
+    ],
+    symbols: [
+      { shape: 'triangle', color: 'coral', circleId: 'A' },
+      { shape: 'square', color: 'sky', circleId: 'B' },
+      { shape: 'diamond', color: 'amber', circleId: 'C' },
+      { shape: 'circle', color: 'coral', circleId: 'A' },
+      { shape: 'plus', color: 'sky', circleId: 'B' },
+      { shape: 'triangle', color: 'amber', circleId: 'C' }
+    ],
+    rules: ['match', 'complement', 'triple'],
+    par: 4
+  },
+  // Level 11: Triple + match combo
+  {
+    id: 11,
+    circles: [
+      { id: 'A', color: 'coral', startPos: { x: -110, y: 70 }, radius: 110 },
+      { id: 'B', color: 'sky', startPos: { x: 110, y: 70 }, radius: 110 },
+      { id: 'C', color: 'sage', startPos: { x: 0, y: -80 }, radius: 110 }
+    ],
+    symbols: [
+      { shape: 'triangle', color: 'coral', circleId: 'A' },
+      { shape: 'square', color: 'sky', circleId: 'B' },
+      { shape: 'diamond', color: 'sage', circleId: 'C' },
+      { shape: 'plus', color: 'coral', circleId: 'A' },
+      { shape: 'plus', color: 'sky', circleId: 'B' },
+      { shape: 'circle', color: 'sage', circleId: 'C' },
+      { shape: 'circle', color: 'coral', circleId: 'A' },
+      { shape: 'square', color: 'sky', circleId: 'B' }
+    ],
+    rules: ['match', 'complement', 'triple'],
+    par: 5
+  },
+  // Level 12: Complex triple + complement
+  {
+    id: 12,
+    circles: [
+      { id: 'A', color: 'coral', startPos: { x: -110, y: 80 }, radius: 110 },
+      { id: 'B', color: 'sky', startPos: { x: 110, y: 80 }, radius: 110 },
+      { id: 'C', color: 'lavender', startPos: { x: 0, y: -90 }, radius: 110 }
+    ],
+    symbols: [
+      { shape: 'triangle', color: 'coral', circleId: 'A' },
+      { shape: 'square', color: 'sky', circleId: 'B' },
+      { shape: 'diamond', color: 'lavender', circleId: 'C' },
+      { shape: 'circle', color: 'coral', circleId: 'A' },
+      { shape: 'plus', color: 'sky', circleId: 'B' },
+      { shape: 'triangle', color: 'lavender', circleId: 'C' },
+      { shape: 'diamond', color: 'coral', circleId: 'A' },
+      { shape: 'circle', color: 'sky', circleId: 'B' }
+    ],
+    rules: ['match', 'complement', 'triple'],
+    par: 5
+  },
+  // Level 13: Four circles, cascade required
+  {
+    id: 13,
+    circles: [
+      { id: 'A', color: 'coral', startPos: { x: -120, y: 100 }, radius: 105 },
+      { id: 'B', color: 'sky', startPos: { x: 120, y: 100 }, radius: 105 },
+      { id: 'C', color: 'lavender', startPos: { x: -120, y: -100 }, radius: 105 },
+      { id: 'D', color: 'amber', startPos: { x: 120, y: -100 }, radius: 105 }
+    ],
+    symbols: [
+      { shape: 'triangle', color: 'coral', circleId: 'A' },
+      { shape: 'triangle', color: 'sky', circleId: 'B' },
+      { shape: 'square', color: 'lavender', circleId: 'C' },
+      { shape: 'square', color: 'amber', circleId: 'D' },
+      { shape: 'diamond', color: 'coral', circleId: 'A' },
+      { shape: 'diamond', color: 'sky', circleId: 'B' },
+      { shape: 'circle', color: 'lavender', circleId: 'C' },
+      { shape: 'circle', color: 'amber', circleId: 'D' },
+      { shape: 'plus', color: 'coral', circleId: 'A' },
+      { shape: 'plus', color: 'lavender', circleId: 'C' }
+    ],
+    rules: ['match', 'complement', 'triple', 'cascade'],
+    par: 6
+  },
+  // Level 14: Complex cascade chains
+  {
+    id: 14,
+    circles: [
+      { id: 'A', color: 'coral', startPos: { x: -130, y: 100 }, radius: 105 },
+      { id: 'B', color: 'sky', startPos: { x: 130, y: 100 }, radius: 105 },
+      { id: 'C', color: 'sage', startPos: { x: -130, y: -100 }, radius: 105 },
+      { id: 'D', color: 'amber', startPos: { x: 130, y: -100 }, radius: 105 }
+    ],
+    symbols: [
+      { shape: 'triangle', color: 'coral', circleId: 'A' },
+      { shape: 'square', color: 'sky', circleId: 'B' },
+      { shape: 'diamond', color: 'sage', circleId: 'C' },
+      { shape: 'circle', color: 'amber', circleId: 'D' },
+      { shape: 'plus', color: 'coral', circleId: 'A' },
+      { shape: 'triangle', color: 'sky', circleId: 'B' },
+      { shape: 'square', color: 'sage', circleId: 'C' },
+      { shape: 'diamond', color: 'amber', circleId: 'D' },
+      { shape: 'circle', color: 'coral', circleId: 'A' },
+      { shape: 'plus', color: 'sky', circleId: 'B' }
+    ],
+    rules: ['match', 'complement', 'triple', 'cascade'],
+    par: 8
+  },
+  // Level 15: Ultimate puzzle
+  {
+    id: 15,
+    circles: [
+      { id: 'A', color: 'coral', startPos: { x: -120, y: 110 }, radius: 100 },
+      { id: 'B', color: 'sky', startPos: { x: 120, y: 110 }, radius: 100 },
+      { id: 'C', color: 'lavender', startPos: { x: -120, y: -110 }, radius: 100 },
+      { id: 'D', color: 'sage', startPos: { x: 120, y: -110 }, radius: 100 }
+    ],
+    symbols: [
+      { shape: 'triangle', color: 'coral', circleId: 'A' },
+      { shape: 'square', color: 'sky', circleId: 'B' },
+      { shape: 'diamond', color: 'lavender', circleId: 'C' },
+      { shape: 'circle', color: 'sage', circleId: 'D' },
+      { shape: 'plus', color: 'coral', circleId: 'A' },
+      { shape: 'triangle', color: 'sky', circleId: 'B' },
+      { shape: 'square', color: 'lavender', circleId: 'C' },
+      { shape: 'diamond', color: 'sage', circleId: 'D' },
+      { shape: 'circle', color: 'coral', circleId: 'A' },
+      { shape: 'plus', color: 'sky', circleId: 'B' },
+      { shape: 'triangle', color: 'lavender', circleId: 'C' },
+      { shape: 'circle', color: 'sage', circleId: 'D' }
+    ],
+    rules: ['match', 'complement', 'triple', 'cascade'],
+    par: 10
+  }
+];
+
+/* ═══════════════════════════════════════════
+   THREE.JS RENDERER SETUP
+   ═══════════════════════════════════════════ */
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setClearColor(BG_COLOR, 1);
+document.body.insertBefore(renderer.domElement, document.body.firstChild);
+
+const scene = new THREE.Scene();
+const camera = new THREE.OrthographicCamera(
+  -window.innerWidth / 2, window.innerWidth / 2,
+  window.innerHeight / 2, -window.innerHeight / 2,
+  -1000, 1000
+);
+camera.position.z = 10;
+
+/* ═══════════════════════════════════════════
+   SHADER MATERIALS
+   ═══════════════════════════════════════════ */
+
+// Background grid dots shader
+const gridVertexShader = `
+  void main() {
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+const gridFragmentShader = `
+  uniform vec2 uResolution;
+  uniform float uGridSpacing;
+  uniform vec2 uOffset;
+  void main() {
+    vec2 uv = gl_FragCoord.xy;
+    vec2 gridPos = mod(uv - uOffset, uGridSpacing);
+    float dist = length(gridPos - vec2(uGridSpacing * 0.5));
+    float dot = 1.0 - smoothstep(1.0, 2.0, dist);
+    gl_FragColor = vec4(0.91, 0.91, 0.894, dot * 0.5);
+  }
+`;
+
+const gridMaterial = new THREE.ShaderMaterial({
+  uniforms: {
+    uResolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) },
+    uGridSpacing: { value: GRID_SPACING },
+    uOffset: { value: new THREE.Vector2(0, 0) }
+  },
+  vertexShader: gridVertexShader,
+  fragmentShader: gridFragmentShader,
+  depthTest: false,
+  transparent: true
+});
+
+const gridPlane = new THREE.Mesh(
+  new THREE.PlaneGeometry(window.innerWidth * 2, window.innerHeight * 2),
+  gridMaterial
+);
+gridPlane.position.z = -5;
+scene.add(gridPlane);
+
+// Circle SDF shader
+const circleVertexShader = `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const circleFragmentShader = `
+  varying vec2 vUv;
+  uniform vec3 uColor;
+  uniform float uRadius;
+  uniform float uScale;
+  uniform float uHover;
+  uniform float uPixelRatio;
+  void main() {
+    vec2 center = vec2(0.5);
+    float dist = length(vUv - center) * 2.0;
+    float r = 1.0;
+    float borderWidth = 3.0 / (uRadius * uScale * uPixelRatio);
+    float fillAlpha = (1.0 - smoothstep(r - borderWidth * 2.0, r, dist)) * 0.18;
+    float borderAlpha = smoothstep(r - borderWidth * 1.5, r - borderWidth * 0.5, dist)
+                      * (1.0 - smoothstep(r - borderWidth * 0.5, r + borderWidth * 0.5, dist)) * 0.85;
+    float hoverRing = smoothstep(r - borderWidth * 4.0, r - borderWidth * 3.0, dist)
+                    * (1.0 - smoothstep(r - borderWidth * 3.0, r - borderWidth * 2.0, dist)) * uHover * 0.3;
+    float totalAlpha = fillAlpha + borderAlpha + hoverRing;
+    totalAlpha *= (1.0 - smoothstep(r, r + borderWidth, dist));
+    gl_FragColor = vec4(uColor, totalAlpha);
+  }
+`;
+
+// Symbol SDF shader
+const symbolVertexShader = `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const symbolFragmentShader = `
+  varying vec2 vUv;
+  uniform vec3 uColor;
+  uniform int uShape;
+  uniform float uOpacity;
+  uniform float uBreathing;
+
+  float sdCircle(vec2 p, float r) { return length(p) - r; }
+  float sdTriangle(vec2 p, float r) {
+    float k = sqrt(3.0);
+    p.x = abs(p.x) - r;
+    p.y = p.y + r / k;
+    if(p.x + k * p.y > 0.0) p = vec2(p.x - k * p.y, -k * p.x - p.y) / 2.0;
+    p.x -= clamp(p.x, -2.0 * r, 0.0);
+    return -length(p) * sign(p.y);
+  }
+  float sdBox(vec2 p, vec2 b) {
+    vec2 d = abs(p) - b;
+    return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+  }
+  float sdPlus(vec2 p, float s, float w) {
+    vec2 q = abs(p);
+    float d1 = sdBox(p, vec2(s, w));
+    float d2 = sdBox(p, vec2(w, s));
+    return min(d1, d2);
+  }
+  float sdDiamond(vec2 p, float s) {
+    vec2 q = abs(p);
+    return (q.x + q.y - s) * 0.707;
+  }
+
+  void main() {
+    vec2 p = (vUv - 0.5) * 2.0;
+    float scale = 1.0 + uBreathing;
+    p /= scale;
+    float d;
+    if (uShape == 0) d = sdCircle(p, 0.5);        // circle/dot
+    else if (uShape == 1) d = sdTriangle(p, 0.5);  // triangle
+    else if (uShape == 2) d = sdBox(p, vec2(0.4));  // square
+    else if (uShape == 3) d = sdPlus(p, 0.5, 0.18); // plus
+    else d = sdDiamond(p, 0.6);                      // diamond
+
+    float alpha = 1.0 - smoothstep(-0.02, 0.02, d);
+    gl_FragColor = vec4(uColor, alpha * uOpacity);
+  }
+`;
+
+// Particle shader
+const particleVertexShader = `
+  attribute float aAlpha;
+  attribute float aSize;
+  varying float vAlpha;
+  void main() {
+    vAlpha = aAlpha;
+    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+    gl_PointSize = aSize;
+    gl_Position = projectionMatrix * mvPos;
+  }
+`;
+
+const particleFragmentShader = `
+  varying float vAlpha;
+  uniform vec3 uColor;
+  void main() {
+    vec2 cxy = 2.0 * gl_PointCoord - 1.0;
+    float r = dot(cxy, cxy);
+    if (r > 1.0) discard;
+    float alpha = (1.0 - smoothstep(0.6, 1.0, r)) * vAlpha;
+    gl_FragColor = vec4(uColor, alpha);
+  }
+`;
+
+/* ═══════════════════════════════════════════
+   AUDIO ENGINE (Web Audio API — procedural)
+   ═══════════════════════════════════════════ */
+let audioCtx = null;
+let audioMuted = false;
+
+function initAudio() {
+  if (audioCtx) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+}
+
+function playSound(type, params = {}) {
+  if (audioMuted || !audioCtx) return;
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  const now = audioCtx.currentTime;
+
+  if (type === 'dragStart') {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = 200;
+    gain.gain.setValueAtTime(0.15, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + 0.08);
+  } else if (type === 'snap') {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(440, now);
+    osc.frequency.linearRampToValueAtTime(380, now + 0.06);
+    gain.gain.setValueAtTime(0.2, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + 0.08);
+  } else if (type === 'resolve') {
+    const note = params.note || 261.63;
+    const pitchOffset = params.cascadeIndex || 0;
+    const freq = note * Math.pow(2, pitchOffset * 50 / 1200);
+    const freqs = [freq, freq * 5 / 4, freq * 3 / 2];
+    freqs.forEach(f => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = f;
+      gain.gain.setValueAtTime(0.1, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.35);
+    });
+  } else if (type === 'levelComplete') {
+    const notes = [261.63, 329.63, 392.00, 523.25];
+    const beatTime = 60 / 120 / 2;
+    notes.forEach((freq, i) => {
+      const t = now + i * beatTime;
+      const freqs = [freq, freq * 5 / 4, freq * 3 / 2];
+      freqs.forEach(f => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = f;
+        gain.gain.setValueAtTime(0.1, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+        osc.connect(gain).connect(audioCtx.destination);
+        osc.start(t);
+        osc.stop(t + 0.3);
+      });
+    });
+  } else if (type === 'noMove') {
+    const bufferSize = audioCtx.sampleRate * 0.02;
+    const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) data[i] = (Math.random() * 2 - 1) * 0.08;
+    const source = audioCtx.createBufferSource();
+    source.buffer = buffer;
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 300;
+    source.connect(filter).connect(audioCtx.destination);
+    source.start(now);
+  }
+}
+
+/* ═══════════════════════════════════════════
+   GAME STATE
+   ═══════════════════════════════════════════ */
+let gameState = {
+  currentLevel: 0,
+  circles: [],
+  symbols: [],
+  activeRules: [],
+  moveCount: 0,
+  moveHistory: [],  // for daily: true if move led to resolve
+  par: 1,
+  isDailyMode: false,
+  dailyNumber: 0,
+  completed: false,
+  animating: false,
+  dirty: true
+};
+
+// Scene objects
+let circleMeshes = [];
+let symbolMeshes = [];
+let particleSystems = [];
+let dragging = null;
+let hoverCircle = null;
+let lastMoveTime = Date.now();
+let hintTier = 0;
+let hintState = { flashSymbols: null, highlightCircle: null, ghostPos: null };
+
+// localStorage helpers
+function getBestMoves(levelId) {
+  try { return parseInt(localStorage.getItem('venn_best_' + levelId)) || 0; } catch(e) { return 0; }
+}
+function setBestMoves(levelId, moves) {
+  try {
+    const prev = getBestMoves(levelId);
+    if (!prev || moves < prev) localStorage.setItem('venn_best_' + levelId, moves);
+  } catch(e) {}
+}
+function isLevelCompleted(levelId) {
+  try { return localStorage.getItem('venn_done_' + levelId) === '1'; } catch(e) { return false; }
+}
+function setLevelCompleted(levelId) {
+  try { localStorage.setItem('venn_done_' + levelId, '1'); } catch(e) {}
+}
+
+/* ═══════════════════════════════════════════
+   LEVEL MANAGEMENT
+   ═══════════════════════════════════════════ */
+function clearScene() {
+  circleMeshes.forEach(m => scene.remove(m));
+  symbolMeshes.forEach(m => scene.remove(m));
+  particleSystems.forEach(p => { scene.remove(p.points); p.points.geometry.dispose(); });
+  circleMeshes = [];
+  symbolMeshes = [];
+  particleSystems = [];
+}
+
+function loadLevel(levelIndex, isDaily = false) {
+  clearScene();
+  document.getElementById('complete-overlay').classList.remove('show');
+
+  let levelData;
+  if (isDaily) {
+    levelData = generateDailyPuzzle();
+    gameState.isDailyMode = true;
+    gameState.dailyNumber = getDailyNumber();
+  } else {
+    levelData = LEVELS[levelIndex];
+    gameState.isDailyMode = false;
+  }
+
+  // Calculate viewport scale
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const playAreaSize = Math.min(vw, vh - 140);
+  const worldScale = playAreaSize / 600;
+
+  gameState = {
+    ...gameState,
+    currentLevel: levelIndex,
+    circles: levelData.circles.map(c => ({
+      ...c,
+      pos: { x: c.startPos.x * worldScale, y: c.startPos.y * worldScale },
+      startPos: { x: c.startPos.x * worldScale, y: c.startPos.y * worldScale },
+      displayPos: { x: c.startPos.x * worldScale, y: c.startPos.y * worldScale },
+      radius: Math.max(c.radius * worldScale, MIN_MOBILE_RADIUS * (vw < 500 ? 1 : 0.8)),
+      scale: 1.0,
+      bounceTime: -1
+    })),
+    symbols: levelData.symbols.map((s, i) => ({
+      ...s,
+      id: i,
+      resolved: false,
+      resolveTime: -1,
+      resolveScale: 1.0,
+      resolveOpacity: 1.0
+    })),
+    activeRules: levelData.rules,
+    moveCount: 0,
+    moveHistory: [],
+    par: levelData.par,
+    completed: false,
+    animating: false,
+    dirty: true
+  };
+
+  // Create circle meshes
+  gameState.circles.forEach(circle => {
+    const size = circle.radius * 2.5;
+    const geo = new THREE.PlaneGeometry(size, size);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Vector3(...COLORS[circle.color].rgb) },
+        uRadius: { value: circle.radius },
+        uScale: { value: 1.0 },
+        uHover: { value: 0.0 },
+        uPixelRatio: { value: renderer.getPixelRatio() }
+      },
+      vertexShader: circleVertexShader,
+      fragmentShader: circleFragmentShader,
+      transparent: true,
+      depthTest: false
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(circle.pos.x, circle.pos.y, 0);
+    mesh.userData = { circleId: circle.id };
+    scene.add(mesh);
+    circleMeshes.push(mesh);
+  });
+
+  // Create symbol meshes
+  gameState.symbols.forEach((sym, i) => {
+    const circle = gameState.circles.find(c => c.id === sym.circleId);
+    const shapeIndex = ['circle', 'triangle', 'square', 'plus', 'diamond'].indexOf(sym.shape);
+    const size = circle.radius * 0.35;
+    const geo = new THREE.PlaneGeometry(size, size);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Vector3(...COLORS[sym.color].rgb) },
+        uShape: { value: shapeIndex },
+        uOpacity: { value: 1.0 },
+        uBreathing: { value: 0.0 }
+      },
+      vertexShader: symbolVertexShader,
+      fragmentShader: symbolFragmentShader,
+      transparent: true,
+      depthTest: false
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.z = 1;
+    mesh.userData = { symbolIndex: i };
+    scene.add(mesh);
+    symbolMeshes.push(mesh);
+  });
+
+  updateSymbolPositions();
+  updateUI();
+  lastMoveTime = Date.now();
+  hintTier = 0;
+  hintState = { flashSymbols: null, highlightCircle: null, ghostPos: null };
+}
+
+function updateSymbolPositions() {
+  // Position symbols inside their circles — spread evenly
+  const symbolsByCircle = {};
+  gameState.symbols.forEach((sym, i) => {
+    if (sym.resolved && sym.resolveOpacity <= 0) return;
+    if (!symbolsByCircle[sym.circleId]) symbolsByCircle[sym.circleId] = [];
+    symbolsByCircle[sym.circleId].push(i);
+  });
+
+  Object.entries(symbolsByCircle).forEach(([circleId, indices]) => {
+    const circle = gameState.circles.find(c => c.id === circleId);
+    const count = indices.length;
+    indices.forEach((symIdx, j) => {
+      const mesh = symbolMeshes[symIdx];
+      if (!mesh) return;
+      const angle = (j / Math.max(count, 1)) * Math.PI * 2 - Math.PI / 2;
+      const spread = count === 1 ? 0 : circle.radius * 0.35;
+      const x = circle.displayPos.x + Math.cos(angle) * spread;
+      const y = circle.displayPos.y + Math.sin(angle) * spread;
+      mesh.position.set(x, y, 1);
+    });
+  });
+}
+
+/* ═══════════════════════════════════════════
+   RESOLUTION ENGINE
+   ═══════════════════════════════════════════ */
+function getSymbolWorldPos(symIndex) {
+  const mesh = symbolMeshes[symIndex];
+  return mesh ? { x: mesh.position.x, y: mesh.position.y } : { x: 0, y: 0 };
+}
+
+function isInCircle(pos, circle) {
+  const dx = pos.x - circle.displayPos.x;
+  const dy = pos.y - circle.displayPos.y;
+  return Math.sqrt(dx * dx + dy * dy) < circle.radius;
+}
+
+function getOverlapCircles(pos) {
+  return gameState.circles.filter(c => isInCircle(pos, c)).map(c => c.id);
+}
+
+function getSymbolRegion(sym) {
+  const circle = gameState.circles.find(c => c.id === sym.circleId);
+  const pos = { x: circle.displayPos.x, y: circle.displayPos.y };
+  // Symbols travel with their parent circle
+  return getOverlapCircles(getSymbolWorldPos(gameState.symbols.indexOf(sym)));
+}
+
+function areComplementary(color1, color2) {
+  if (color1 === 'sage' || color2 === 'sage') return true;
+  return COMPLEMENT_PAIRS.some(([a, b]) =>
+    (a === color1 && b === color2) || (a === color2 && b === color1)
+  );
+}
+
+function findResolutions() {
+  const resolved = [];
+  const activeSymbols = gameState.symbols.filter(s => !s.resolved);
+  const rules = gameState.activeRules;
+
+  // Compute symbol positions in terms of which circles they overlap
+  const symRegions = activeSymbols.map(s => {
+    const idx = gameState.symbols.indexOf(s);
+    const pos = getSymbolWorldPos(idx);
+    return { sym: s, idx, pos, circles: getOverlapCircles(pos) };
+  });
+
+  // Find pairs of symbols that are in the same overlap region (overlap of 2+ circles)
+  for (let i = 0; i < symRegions.length; i++) {
+    for (let j = i + 1; j < symRegions.length; j++) {
+      const a = symRegions[i];
+      const b = symRegions[j];
+      if (a.sym.circleId === b.sym.circleId) continue;
+
+      // Check if they share an overlap region (both are inside both circles)
+      const sharedCircles = a.circles.filter(c => b.circles.includes(c));
+      if (sharedCircles.length < 2) continue;
+
+      // MATCH rule: same shape
+      if (rules.includes('match') && a.sym.shape === b.sym.shape) {
+        resolved.push([a.idx, b.idx]);
+      }
+      // COMPLEMENT rule: complementary colors from different circles
+      if (rules.includes('complement') && areComplementary(a.sym.color, b.sym.color)) {
+        resolved.push([a.idx, b.idx]);
+      }
+    }
+  }
+
+  // TRIPLE rule: three symbols from three different circles in triple overlap
+  if (rules.includes('triple')) {
+    for (let i = 0; i < symRegions.length; i++) {
+      for (let j = i + 1; j < symRegions.length; j++) {
+        for (let k = j + 1; k < symRegions.length; k++) {
+          const a = symRegions[i], b = symRegions[j], c = symRegions[k];
+          const circleIds = new Set([a.sym.circleId, b.sym.circleId, c.sym.circleId]);
+          if (circleIds.size < 3) continue;
+
+          // All three must be in the triple overlap
+          const commonCircles = a.circles.filter(
+            cid => b.circles.includes(cid) && c.circles.includes(cid)
+          );
+          if (commonCircles.length < 3) continue;
+
+          // All different shapes
+          const shapes = new Set([a.sym.shape, b.sym.shape, c.sym.shape]);
+          if (shapes.size === 3) {
+            resolved.push([a.idx, b.idx, c.idx]);
+          }
+        }
+      }
+    }
+  }
+
+  // Deduplicate — pick the first resolution found for each symbol
+  const usedSymbols = new Set();
+  const unique = [];
+  for (const group of resolved) {
+    if (group.some(idx => usedSymbols.has(idx))) continue;
+    group.forEach(idx => usedSymbols.add(idx));
+    unique.push(group);
+  }
+  return unique;
+}
+
+let cascadeIndex = 0;
+
+function runResolutionCheck() {
+  if (gameState.completed || gameState.animating) return;
+
+  const resolutions = findResolutions();
+  if (resolutions.length === 0) {
+    // Check if level is complete
+    if (gameState.symbols.every(s => s.resolved)) {
+      onLevelComplete();
+    }
+    return;
+  }
+
+  gameState.animating = true;
+  gameState.dirty = true;
+  let hadResolve = false;
+
+  resolutions.forEach(group => {
+    hadResolve = true;
+    group.forEach(idx => {
+      const sym = gameState.symbols[idx];
+      sym.resolved = true;
+      sym.resolveTime = performance.now();
+      playSound('resolve', { note: COLORS[sym.color].note, cascadeIndex });
+      spawnParticles(getSymbolWorldPos(idx), COLORS[sym.color].rgb);
+    });
+  });
+
+  if (hadResolve) {
+    // Mark current move as resolve-move for daily tracking
+    if (gameState.moveHistory.length > 0) {
+      gameState.moveHistory[gameState.moveHistory.length - 1] = true;
+    }
+    cascadeIndex++;
+  }
+
+  // Schedule cascade check
+  if (gameState.activeRules.includes('cascade') || true) {
+    setTimeout(() => {
+      gameState.animating = false;
+      runResolutionCheck();
+    }, CASCADE_DELAY);
+  } else {
+    setTimeout(() => {
+      gameState.animating = false;
+      if (gameState.symbols.every(s => s.resolved)) onLevelComplete();
+    }, CASCADE_DELAY);
+  }
+}
+
+function onLevelComplete() {
+  gameState.completed = true;
+  playSound('levelComplete');
+
+  const levelId = gameState.isDailyMode ? 'daily_' + gameState.dailyNumber : gameState.currentLevel;
+  setLevelCompleted(levelId);
+  setBestMoves(levelId, gameState.moveCount);
+
+  setTimeout(() => {
+    showCompleteOverlay();
+  }, 600);
+}
+
+function showCompleteOverlay() {
+  const overlay = document.getElementById('complete-overlay');
+  const levelNum = gameState.isDailyMode
+    ? 'DAILY #' + gameState.dailyNumber
+    : 'LEVEL ' + String(gameState.currentLevel + 1).padStart(2, '0');
+  document.getElementById('complete-level').textContent = levelNum;
+
+  const ratio = gameState.moveCount / gameState.par;
+  let stars = ratio <= 1 ? 3 : ratio <= 1.5 ? 2 : 1;
+  document.getElementById('complete-stars').textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars);
+
+  // Daily share card
+  const shareCard = document.getElementById('share-card');
+  if (gameState.isDailyMode) {
+    shareCard.style.display = 'block';
+    const emojis = gameState.moveHistory.map(r => r ? '⭕' : '⬜').join('');
+    const shareText = `VENN Daily #${gameState.dailyNumber} | ${emojis} | ${gameState.moveCount} moves`;
+    document.getElementById('share-text').textContent = shareText;
+    document.getElementById('copy-btn').onclick = () => {
+      navigator.clipboard.writeText(shareText).catch(() => {});
+    };
+    try { localStorage.setItem('venn_daily_' + gameState.dailyNumber, '1'); } catch(e) {}
+  } else {
+    shareCard.style.display = 'none';
+  }
+
+  overlay.classList.add('show');
+}
+
+/* ═══════════════════════════════════════════
+   PARTICLE SYSTEM
+   ═══════════════════════════════════════════ */
+function spawnParticles(pos, color) {
+  const count = PARTICLE_COUNT;
+  const positions = new Float32Array(count * 3);
+  const alphas = new Float32Array(count);
+  const sizes = new Float32Array(count);
+  const velocities = [];
+
+  for (let i = 0; i < count; i++) {
+    positions[i * 3] = pos.x;
+    positions[i * 3 + 1] = pos.y;
+    positions[i * 3 + 2] = 2;
+    alphas[i] = 1.0;
+    sizes[i] = 4.0 * renderer.getPixelRatio();
+    const angle = (i / count) * Math.PI * 2;
+    velocities.push({ x: Math.cos(angle) * PARTICLE_SPEED, y: Math.sin(angle) * PARTICLE_SPEED });
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('aAlpha', new THREE.BufferAttribute(alphas, 1));
+  geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Vector3(...color) } },
+    vertexShader: particleVertexShader,
+    fragmentShader: particleFragmentShader,
+    transparent: true,
+    depthTest: false
+  });
+
+  const points = new THREE.Points(geo, mat);
+  scene.add(points);
+
+  particleSystems.push({
+    points,
+    velocities,
+    startTime: performance.now(),
+    startPos: { ...pos }
+  });
+}
+
+function updateParticles(now) {
+  particleSystems = particleSystems.filter(ps => {
+    const elapsed = now - ps.startTime;
+    if (elapsed > PARTICLE_LIFETIME) {
+      scene.remove(ps.points);
+      ps.points.geometry.dispose();
+      return false;
+    }
+
+    const t = elapsed / PARTICLE_LIFETIME;
+    const posAttr = ps.points.geometry.getAttribute('position');
+    const alphaAttr = ps.points.geometry.getAttribute('aAlpha');
+    const sizeAttr = ps.points.geometry.getAttribute('aSize');
+
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      const dt = elapsed / 1000;
+      const vx = ps.velocities[i].x;
+      const vy = ps.velocities[i].y;
+      posAttr.array[i * 3] = ps.startPos.x + vx * dt;
+      posAttr.array[i * 3 + 1] = ps.startPos.y + vy * dt - PARTICLE_GRAVITY * dt * dt * 0.5;
+      alphaAttr.array[i] = 1.0 - t;
+      sizeAttr.array[i] = (4.0 - 3.0 * t) * renderer.getPixelRatio();
+    }
+
+    posAttr.needsUpdate = true;
+    alphaAttr.needsUpdate = true;
+    sizeAttr.needsUpdate = true;
+    return true;
+  });
+}
+
+/* ═══════════════════════════════════════════
+   INPUT HANDLING (mouse + touch, unified)
+   ═══════════════════════════════════════════ */
+function screenToWorld(clientX, clientY) {
+  const x = clientX - window.innerWidth / 2;
+  const y = -(clientY - window.innerHeight / 2);
+  return { x, y };
+}
+
+function findCircleAtPos(worldPos) {
+  for (let i = gameState.circles.length - 1; i >= 0; i--) {
+    const c = gameState.circles[i];
+    const dx = worldPos.x - c.displayPos.x;
+    const dy = worldPos.y - c.displayPos.y;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    if (dist < c.radius * DRAG_HIT_RATIO) return i;
+  }
+  return -1;
+}
+
+function onPointerDown(e) {
+  e.preventDefault();
+  initAudio();
+  const touch = e.touches ? e.touches[0] : e;
+  const worldPos = screenToWorld(touch.clientX, touch.clientY);
+  const circleIdx = findCircleAtPos(worldPos);
+
+  if (circleIdx >= 0 && !gameState.completed && !gameState.animating) {
+    dragging = {
+      circleIdx,
+      startCirclePos: { ...gameState.circles[circleIdx].pos },
+      offset: {
+        x: worldPos.x - gameState.circles[circleIdx].pos.x,
+        y: worldPos.y - gameState.circles[circleIdx].pos.y
+      }
+    };
+    playSound('dragStart');
+    gameState.dirty = true;
+  }
+}
+
+function onPointerMove(e) {
+  e.preventDefault();
+  const touch = e.touches ? e.touches[0] : e;
+  const worldPos = screenToWorld(touch.clientX, touch.clientY);
+
+  if (dragging) {
+    const circle = gameState.circles[dragging.circleIdx];
+    const targetX = worldPos.x - dragging.offset.x;
+    const targetY = worldPos.y - dragging.offset.y;
+
+    // Clamp to play area
+    const bounds = getBounds();
+    circle.pos.x = Math.max(-bounds, Math.min(bounds, targetX));
+    circle.pos.y = Math.max(-bounds, Math.min(bounds, targetY));
+    gameState.dirty = true;
+  } else {
+    // Hover detection
+    const idx = findCircleAtPos(worldPos);
+    const newHover = idx >= 0 ? gameState.circles[idx].id : null;
+    if (newHover !== hoverCircle) {
+      hoverCircle = newHover;
+      gameState.dirty = true;
+    }
+    renderer.domElement.style.cursor = idx >= 0 ? 'pointer' : 'default';
+  }
+}
+
+function onPointerUp(e) {
+  if (!dragging) return;
+
+  const circle = gameState.circles[dragging.circleIdx];
+
+  // Snap to grid
+  circle.pos.x = Math.round(circle.pos.x / SNAP_GRID) * SNAP_GRID;
+  circle.pos.y = Math.round(circle.pos.y / SNAP_GRID) * SNAP_GRID;
+
+  // Clamp after snap
+  const bounds = getBounds();
+  circle.pos.x = Math.max(-bounds, Math.min(bounds, circle.pos.x));
+  circle.pos.y = Math.max(-bounds, Math.min(bounds, circle.pos.y));
+
+  // Check if actually moved
+  const dx = circle.pos.x - dragging.startCirclePos.x;
+  const dy = circle.pos.y - dragging.startCirclePos.y;
+  const dist = Math.sqrt(dx * dx + dy * dy);
+
+  if (dist > DRAG_THRESHOLD) {
+    gameState.moveCount++;
+    gameState.moveHistory.push(false); // default to no-resolve; changed if resolve happens
+    lastMoveTime = Date.now();
+    hintTier = 0;
+    hintState = { flashSymbols: null, highlightCircle: null, ghostPos: null };
+    playSound('snap');
+
+    // Bounce animation
+    circle.bounceTime = performance.now();
+    circle.scale = BOUNCE_SCALE;
+
+    // Run resolution after short delay for snap to complete
+    cascadeIndex = 0;
+    setTimeout(() => runResolutionCheck(), 100);
+  } else {
+    playSound('noMove');
+    // Snap back
+    circle.pos.x = dragging.startCirclePos.x;
+    circle.pos.y = dragging.startCirclePos.y;
+  }
+
+  dragging = null;
+  gameState.dirty = true;
+  updateUI();
+}
+
+function getBounds() {
+  return Math.min(window.innerWidth, window.innerHeight) / 2 - 40;
+}
+
+// Event listeners (unified mouse + touch)
+renderer.domElement.addEventListener('mousedown', onPointerDown, { passive: false });
+renderer.domElement.addEventListener('mousemove', onPointerMove, { passive: false });
+renderer.domElement.addEventListener('mouseup', onPointerUp);
+renderer.domElement.addEventListener('touchstart', onPointerDown, { passive: false });
+renderer.domElement.addEventListener('touchmove', onPointerMove, { passive: false });
+renderer.domElement.addEventListener('touchend', onPointerUp);
+
+/* ═══════════════════════════════════════════
+   UI UPDATES
+   ═══════════════════════════════════════════ */
+function updateUI() {
+  const levelNum = gameState.isDailyMode
+    ? 'DAILY #' + gameState.dailyNumber
+    : 'LEVEL ' + String(gameState.currentLevel + 1).padStart(2, '0');
+  document.getElementById('level-indicator').textContent = levelNum;
+
+  const best = getBestMoves(gameState.isDailyMode ? 'daily_' + gameState.dailyNumber : gameState.currentLevel);
+  const bestStr = best ? ' | BEST: ' + best : '';
+  document.getElementById('move-counter').textContent = 'MOVES: ' + gameState.moveCount + bestStr;
+
+  // Level dots
+  const dotsContainer = document.getElementById('level-dots');
+  dotsContainer.innerHTML = '';
+  for (let i = 0; i < LEVEL_COUNT; i++) {
+    const dot = document.createElement('button');
+    dot.className = 'dot';
+    if (isLevelCompleted(i)) dot.classList.add('completed');
+    if (i === gameState.currentLevel && !gameState.isDailyMode) dot.classList.add('current');
+    dot.onclick = () => { loadLevel(i); };
+    dotsContainer.appendChild(dot);
+  }
+}
+
+/* ═══════════════════════════════════════════
+   UI BUTTON HANDLERS
+   ═══════════════════════════════════════════ */
+document.getElementById('restart-btn').onclick = () => {
+  if (gameState.isDailyMode) {
+    loadLevel(0, true);
+  } else {
+    loadLevel(gameState.currentLevel);
+  }
+};
+
+document.getElementById('next-btn').onclick = () => {
+  if (gameState.isDailyMode) {
+    loadLevel(0);
+  } else {
+    const next = Math.min(gameState.currentLevel + 1, LEVEL_COUNT - 1);
+    loadLevel(next);
+  }
+};
+
+document.getElementById('replay-btn').onclick = () => {
+  if (gameState.isDailyMode) {
+    loadLevel(0, true);
+  } else {
+    loadLevel(gameState.currentLevel);
+  }
+};
+
+document.getElementById('mute-btn').onclick = () => {
+  audioMuted = !audioMuted;
+  document.getElementById('mute-btn').textContent = audioMuted ? '🔇' : '🔊';
+};
+
+document.getElementById('hint-btn').onclick = () => {
+  if (gameState.completed) return;
+  hintTier = Math.min(hintTier + 1, 3);
+  applyHint();
+};
+
+document.getElementById('daily-btn').onclick = () => {
+  loadLevel(0, true);
+};
+
+/* ═══════════════════════════════════════════
+   HINT SYSTEM
+   ═══════════════════════════════════════════ */
+function applyHint() {
+  // Find a potential resolution by trying nearby positions
+  // For simplicity, flash active symbols at tier 1
+  if (hintTier === 1) {
+    // Flash all unresolved symbols
+    const unresolvedIndices = gameState.symbols
+      .map((s, i) => s.resolved ? -1 : i)
+      .filter(i => i >= 0);
+    hintState.flashSymbols = unresolvedIndices;
+    setTimeout(() => { hintState.flashSymbols = null; gameState.dirty = true; }, 1500);
+  } else if (hintTier === 2) {
+    // Highlight first circle with unresolved symbols
+    const sym = gameState.symbols.find(s => !s.resolved);
+    if (sym) {
+      hintState.highlightCircle = sym.circleId;
+      setTimeout(() => { hintState.highlightCircle = null; gameState.dirty = true; }, 2000);
+    }
+  } else if (hintTier === 3) {
+    // Show "a solution exists" — just pulse all circles briefly
+    hintState.highlightCircle = '__all__';
+    setTimeout(() => { hintState.highlightCircle = null; gameState.dirty = true; }, 2000);
+  }
+  gameState.dirty = true;
+}
+
+// Inactivity hint check
+function checkInactivityHint() {
+  if (gameState.completed || gameState.animating) return;
+  const elapsed = Date.now() - lastMoveTime;
+  if (elapsed > HINT_INACTIVITY_MS && hintTier === 0) {
+    const levelIdx = gameState.currentLevel;
+    if (levelIdx === 0) {
+      // Show arrow for level 1 — just highlight the circle
+      hintState.highlightCircle = gameState.circles[0]?.id;
+      setTimeout(() => { hintState.highlightCircle = null; gameState.dirty = true; }, 3000);
+      gameState.dirty = true;
+    } else if (levelIdx < 5) {
+      hintTier = 2;
+      applyHint();
+    }
+    // levels 6+ — no auto hint
+  }
+}
+setInterval(checkInactivityHint, 5000);
+
+/* ═══════════════════════════════════════════
+   DAILY PUZZLE GENERATOR
+   ═══════════════════════════════════════════ */
+function getDailyNumber() {
+  const launch = new Date(DAILY_LAUNCH_DATE);
+  const today = new Date();
+  return Math.floor((today - launch) / (1000 * 60 * 60 * 24));
+}
+
+function hashDate(dateStr) {
+  let h = 0;
+  for (let i = 0; i < dateStr.length; i++) {
+    h = ((h << 5) - h + dateStr.charCodeAt(i)) | 0;
+  }
+  return Math.abs(h);
+}
+
+function generateDailyPuzzle() {
+  const today = new Date();
+  const dateStr = today.toISOString().slice(0, 10);
+  const seed = hashDate(dateStr);
+
+  // Pick a template from levels 10-14 and modify it slightly
+  const templateIdx = 9 + (seed % 6);
+  const template = JSON.parse(JSON.stringify(LEVELS[Math.min(templateIdx, 14)]));
+
+  // Shuffle symbol colors based on seed
+  const colorKeys = Object.keys(COLORS);
+  const seededRandom = (n) => ((seed * 16807 + n * 12345) % 2147483647) / 2147483647;
+
+  template.symbols.forEach((sym, i) => {
+    const ci = Math.floor(seededRandom(i + 100) * colorKeys.length);
+    sym.color = colorKeys[ci];
+  });
+
+  // Adjust positions slightly
+  template.circles.forEach((c, i) => {
+    c.startPos.x += Math.round((seededRandom(i) - 0.5) * 40);
+    c.startPos.y += Math.round((seededRandom(i + 50) - 0.5) * 40);
+  });
+
+  return template;
+}
+
+/* ═══════════════════════════════════════════
+   GAME LOOP — requestAnimationFrame
+   ═══════════════════════════════════════════ */
+let lastTime = performance.now();
+let fpsFrames = 0;
+let fpsTime = 0;
+
+function gameLoop(now) {
+  requestAnimationFrame(gameLoop);
+
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+
+  // FPS counter (debug only)
+  if (DEBUG) {
+    fpsFrames++;
+    fpsTime += dt;
+    if (fpsTime >= 5) {
+      console.log('FPS:', (fpsFrames / fpsTime).toFixed(1));
+      fpsFrames = 0;
+      fpsTime = 0;
+    }
+  }
+
+  let needsRender = gameState.dirty || particleSystems.length > 0;
+
+  // Update circle display positions (spring lerp toward target)
+  gameState.circles.forEach((circle, i) => {
+    const lerpFactor = 1 - Math.pow(1 - DRAG_LERP, dt * 60);
+    const prevX = circle.displayPos.x;
+    const prevY = circle.displayPos.y;
+    circle.displayPos.x += (circle.pos.x - circle.displayPos.x) * lerpFactor;
+    circle.displayPos.y += (circle.pos.y - circle.displayPos.y) * lerpFactor;
+
+    if (Math.abs(circle.displayPos.x - prevX) > 0.01 || Math.abs(circle.displayPos.y - prevY) > 0.01) {
+      needsRender = true;
+    }
+
+    // Bounce animation
+    if (circle.bounceTime >= 0) {
+      const elapsed = now - circle.bounceTime;
+      if (elapsed < BOUNCE_DURATION) {
+        const t = elapsed / BOUNCE_DURATION;
+        // ease-out-back
+        const eased = 1 + 2.70158 * Math.pow(t - 1, 3) + 1.70158 * Math.pow(t - 1, 2);
+        circle.scale = 1.0 + (BOUNCE_SCALE - 1.0) * (1 - eased);
+        needsRender = true;
+      } else {
+        circle.scale = 1.0;
+        circle.bounceTime = -1;
+      }
+    }
+
+    // Update mesh
+    const mesh = circleMeshes[i];
+    if (mesh) {
+      mesh.position.set(circle.displayPos.x, circle.displayPos.y, 0);
+      mesh.scale.set(circle.scale, circle.scale, 1);
+      mesh.material.uniforms.uScale.value = circle.scale;
+
+      // Hover highlight
+      const isHovered = hoverCircle === circle.id || hintState.highlightCircle === circle.id
+        || hintState.highlightCircle === '__all__';
+      mesh.material.uniforms.uHover.value += ((isHovered ? 1 : 0) - mesh.material.uniforms.uHover.value) * 0.1;
+    }
+  });
+
+  // Soft collision repulsion between circles
+  if (dragging) {
+    const dragCircle = gameState.circles[dragging.circleIdx];
+    gameState.circles.forEach((other, i) => {
+      if (i === dragging.circleIdx) return;
+      const dx = other.pos.x - dragCircle.displayPos.x;
+      const dy = other.pos.y - dragCircle.displayPos.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const minDist = (dragCircle.radius + other.radius) * 0.5;
+      if (dist < minDist && dist > 0.1) {
+        const force = (minDist - dist) * 0.03;
+        other.pos.x += (dx / dist) * force;
+        other.pos.y += (dy / dist) * force;
+      }
+    });
+  }
+
+  // Update symbol meshes
+  gameState.symbols.forEach((sym, i) => {
+    const mesh = symbolMeshes[i];
+    if (!mesh) return;
+
+    if (sym.resolved) {
+      const elapsed = now - sym.resolveTime;
+      if (elapsed < RESOLVE_ANIM_DURATION) {
+        const t = elapsed / RESOLVE_ANIM_DURATION;
+        const scale = t < 0.3 ? 1.0 + (0.4 * t / 0.3) : 1.4 * (1 - (t - 0.3) / 0.7);
+        mesh.scale.set(Math.max(0, scale), Math.max(0, scale), 1);
+        mesh.material.uniforms.uOpacity.value = 1.0 - t;
+        needsRender = true;
+      } else {
+        mesh.visible = false;
+      }
+    } else {
+      // Breathing animation
+      const breathPhase = (now / 1000 / BREATHING_PERIOD + i * BREATHING_OFFSET) % 1;
+      const breathVal = Math.sin(breathPhase * Math.PI * 2) * BREATHING_AMPLITUDE;
+      mesh.material.uniforms.uBreathing.value = breathVal;
+
+      // Flash hint
+      if (hintState.flashSymbols && hintState.flashSymbols.includes(i)) {
+        mesh.material.uniforms.uOpacity.value = 0.4 + Math.sin(now / 100) * 0.6;
+      } else {
+        mesh.material.uniforms.uOpacity.value = 1.0;
+      }
+      needsRender = true; // breathing always needs render
+    }
+  });
+
+  updateSymbolPositions();
+  updateParticles(now);
+
+  if (needsRender) {
+    renderer.render(scene, camera);
+    gameState.dirty = false;
+  }
+}
+
+/* ═══════════════════════════════════════════
+   RESIZE HANDLER
+   ═══════════════════════════════════════════ */
+function onResize() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  renderer.setSize(w, h);
+  camera.left = -w / 2;
+  camera.right = w / 2;
+  camera.top = h / 2;
+  camera.bottom = -h / 2;
+  camera.updateProjectionMatrix();
+
+  gridPlane.scale.set(1, 1, 1);
+  gridPlane.geometry.dispose();
+  gridPlane.geometry = new THREE.PlaneGeometry(w * 2, h * 2);
+  gridMaterial.uniforms.uResolution.value.set(w, h);
+
+  // Reload level to recalculate positions
+  if (gameState.circles.length > 0) {
+    const currentMoves = gameState.moveCount;
+    loadLevel(gameState.currentLevel, gameState.isDailyMode);
+    gameState.moveCount = currentMoves;
+    updateUI();
+  }
+  gameState.dirty = true;
+}
+window.addEventListener('resize', onResize);
+
+/* ═══════════════════════════════════════════
+   INITIALIZATION
+   ═══════════════════════════════════════════ */
+loadLevel(0);
+requestAnimationFrame(gameLoop);
+
+</script>
+</body>
+</html>
